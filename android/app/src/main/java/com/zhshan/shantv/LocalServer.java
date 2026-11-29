@@ -49,7 +49,7 @@ public class LocalServer extends NanoHTTPD {
             if (uri.startsWith("/proxy/")) {
                 return handleProxy(uri, params);
             }
-            if (uri.equals("/") || uri.equals("/index.html") || uri.equals("/player.html") || uri.equals("/watch.html") || uri.equals("/tv.html")) {
+            if (uri.equals("/") || uri.equals("/index.html") || uri.equals("/player.html") || uri.equals("/watch.html") || uri.equals("/tv.html") || uri.equals("/tvplayer.html")) {
                 return serveHtml(uri, params);
             }
             return serveAsset(uri);
