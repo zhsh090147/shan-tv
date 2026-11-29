@@ -80,18 +80,38 @@ public class MainActivity extends Activity {
         int code = event.getKeyCode();
         String url = webView != null ? webView.getUrl() : null;
         boolean onTvPage = url != null && url.contains("/tv.html");
+        boolean onPlayerPage = url != null && url.contains("/tvplayer.html");
 
-        if (onTvPage && action == KeyEvent.ACTION_DOWN) {
+        if (action == KeyEvent.ACTION_DOWN) {
             final String js;
-            switch (code) {
-                case KeyEvent.KEYCODE_DPAD_UP:    js = "window.tvMove&&tvMove('up')"; break;
-                case KeyEvent.KEYCODE_DPAD_DOWN:  js = "window.tvMove&&tvMove('down')"; break;
-                case KeyEvent.KEYCODE_DPAD_LEFT:  js = "window.tvMove&&tvMove('left')"; break;
-                case KeyEvent.KEYCODE_DPAD_RIGHT: js = "window.tvMove&&tvMove('right')"; break;
-                case KeyEvent.KEYCODE_DPAD_CENTER:
-                case KeyEvent.KEYCODE_ENTER:      js = "window.tvEnter&&tvEnter()"; break;
-                case KeyEvent.KEYCODE_BACK:       js = null; break;
-                default: return super.dispatchKeyEvent(event);
+            if (onPlayerPage) {
+                /* TV 播放器：OK 播放/暂停，左右 10 秒，上下 60 秒 */
+                switch (code) {
+                    case KeyEvent.KEYCODE_DPAD_CENTER:
+                    case KeyEvent.KEYCODE_ENTER:      js = "window.tvpToggle&&tvpToggle()"; break;
+                    case KeyEvent.KEYCODE_DPAD_LEFT:  js = "window.tvpSeek&&tvpSeek(-10)"; break;
+                    case KeyEvent.KEYCODE_DPAD_RIGHT: js = "window.tvpSeek&&tvpSeek(10)"; break;
+                    case KeyEvent.KEYCODE_DPAD_UP:    js = "window.tvpSeek&&tvpSeek(60)"; break;
+                    case KeyEvent.KEYCODE_DPAD_DOWN:  js = "window.tvpSeek&&tvpSeek(-60)"; break;
+                    case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                    case KeyEvent.KEYCODE_MEDIA_PLAY:
+                    case KeyEvent.KEYCODE_MEDIA_PAUSE: js = "window.tvpToggle&&tvpToggle()"; break;
+                    case KeyEvent.KEYCODE_BACK:       js = null; break;
+                    default: return super.dispatchKeyEvent(event);
+                }
+            } else if (onTvPage) {
+                switch (code) {
+                    case KeyEvent.KEYCODE_DPAD_UP:    js = "window.tvMove&&tvMove('up')"; break;
+                    case KeyEvent.KEYCODE_DPAD_DOWN:  js = "window.tvMove&&tvMove('down')"; break;
+                    case KeyEvent.KEYCODE_DPAD_LEFT:  js = "window.tvMove&&tvMove('left')"; break;
+                    case KeyEvent.KEYCODE_DPAD_RIGHT: js = "window.tvMove&&tvMove('right')"; break;
+                    case KeyEvent.KEYCODE_DPAD_CENTER:
+                    case KeyEvent.KEYCODE_ENTER:      js = "window.tvEnter&&tvEnter()"; break;
+                    case KeyEvent.KEYCODE_BACK:       js = null; break;
+                    default: return super.dispatchKeyEvent(event);
+                }
+            } else {
+                return super.dispatchKeyEvent(event);
             }
             if (js != null) {
                 webView.evaluateJavascript(js, null);
@@ -138,6 +158,12 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         String url = webView != null ? webView.getUrl() : null;
         boolean onTvPage = url != null && url.contains("/tv.html");
+        boolean onPlayerPage = url != null && url.contains("/tvplayer.html");
+        // TV 播放器：返回键直接退出播放，回到选集页
+        if (onPlayerPage) {
+            webView.evaluateJavascript("window.tvpBack&&tvpBack()", null);
+            return;
+        }
         // TV 页：让网页自己处理逐层返回（选集→搜索→结果→首页）
         if (onTvPage) {
             webView.evaluateJavascript(
