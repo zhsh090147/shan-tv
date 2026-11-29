@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>山影视 TV 版</title>
+<style>
+/* 纯 ES5 电视版：不用 clamp()/vw/vh/grid 等老电视 WebView 不支持的 CSS。
+   所有尺寸用 rem，根字号由 JS 按屏幕宽度设置。 */
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{font-size:24px}
+html,body{background:#0b0b12;color:#f2f2f5;min-height:100%;overflow-x:hidden}
+body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;font-size:1rem;padding-bottom:2rem}
+button,input{font-family:inherit;font-size:inherit;color:inherit}
+a{color:inherit;text-decoration:none}
+:focus{outline:none}
+.focusable:focus,.focusable.active{
+  border-color:#ff5c8a !important;
+  box-shadow:0 0 0 0.18rem #ff5c8a, 0 0 1.2rem rgba(255,92,138,.5) !important;
+  transform:scale(1.03);z-index:5}
+.focusable{transition:transform .12s ease, box-shadow .12s ease, border-color .12s ease}
+.topbar{display:flex;align-items:center;gap:1rem;padding:1rem 2rem;border-bottom:0.08rem solid #24242f}
+.logo{font-size:1.9rem;font-weight:800;color:#ff5c8a;white-space:nowrap}
+.spacer{flex:1}
+.pill{background:#171720;border:0.12rem solid #2c2c3a;border-radius:2rem;
+  padding:0.5rem 1.3rem;font-size:1rem;white-space:nowrap}
+.page{display:none}
+.page.show{display:block}
+.hero{display:flex;gap:1.6rem;align-items:center;margin:1.4rem 2rem;padding:1.6rem;
+  min-height:13rem;border:0.12rem solid rgba(255,92,138,.3);border-radius:1rem;
+  background:linear-gradient(115deg,rgba(255,92,138,.18),rgba(251,146,60,.06) 60%,transparent)}
+.hero-poster{flex:0 0 9rem;width:9rem;height:12.6rem;border-radius:0.7rem;overflow:hidden;background:#1b1b26}
+.hero-poster img{width:100%;height:100%;object-fit:cover;display:block}
+.hero-info{flex:1;min-width:0}
+.badge{display:inline-block;background:#ff5c8a;color:#fff;font-size:0.85rem;font-weight:700;
+  padding:0.25rem 0.9rem;border-radius:2rem}
+.hero-title{font-size:2.1rem;font-weight:800;margin:0.7rem 0 0.5rem;line-height:1.15}
+.hero-meta{font-size:1.05rem;color:#ffb3cd;font-weight:700;margin-bottom:0.6rem}
+.hero-note{font-size:0.95rem;color:#a8a8b8}
+.section{margin:1.6rem 2rem 0}
+.section-head{display:flex;align-items:center;gap:0.8rem;margin-bottom:0.7rem}
+.section-title{font-size:1.5rem;font-weight:700}
+.refresh{margin-left:auto;background:transparent;border:0.12rem solid #2c2c3a;border-radius:0.7rem;
+  padding:0.35rem 1rem;font-size:0.9rem;color:#a8a8b8}
+.row{display:flex;gap:0.9rem;overflow-x:auto;overflow-y:hidden;padding:0.4rem 0.2rem 0.8rem;scrollbar-width:none}
+.row::-webkit-scrollbar{display:none}
+.card{flex:0 0 8.2rem;outline:none;border-radius:0.7rem;cursor:pointer}
+.poster{position:relative;width:8.2rem;height:11.5rem;border-radius:0.7rem;overflow:hidden;background:#181822}
+.poster img{width:100%;height:100%;object-fit:cover;display:block;background:#181822}
+.rate{position:absolute;top:0.3rem;left:0.3rem;background:#ff5c8a;color:#fff;
+  font-size:0.8rem;font-weight:700;padding:0.1rem 0.45rem;border-radius:0.4rem}
+.card-title{margin-top:0.45rem;font-size:0.95rem;color:#e6e6ec;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.card:focus .card-title{color:#fff;font-weight:700}
+.status{color:#8a8a9a;font-size:1.05rem;padding:2rem 0}
+.results-grid{display:flex;flex-wrap:wrap;gap:1.1rem;margin:1.4rem 2rem}
+.rcard{background:#14141d;border:0.12rem solid #262632;border-radius:0.8rem;overflow:hidden;cursor:pointer;width:10rem}
+.rposter{position:relative;width:100%;height:13rem;background:#181822}
+.rposter img{width:100%;height:100%;object-fit:cover;display:block}
+.src-tag{position:absolute;top:0.35rem;right:0.35rem;background:rgba(0,0,0,.7);color:#ffd166;
+  font-size:0.7rem;padding:0.15rem 0.5rem;border-radius:0.35rem;max-width:8rem;overflow:hidden;white-space:nowrap}
+.rtitle{padding:0.6rem 0.5rem;font-size:0.95rem;line-height:1.3;height:3.7rem;overflow:hidden}
+.rmeta{padding:0 0.5rem 0.6rem;font-size:0.75rem;color:#8a8a9a}
+.mask{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(6,6,12,.97);display:none;z-index:50;
+  flex-direction:column;align-items:center;justify-content:center;gap:1.4rem}
+.mask.show{display:flex}
+.search-title{font-size:2.2rem;font-weight:800}
+.search-box{display:flex;gap:0.8rem;width:80%}
+.search-box input{flex:1;background:#1a1a24;border:0.12rem solid #2c2c3a;border-radius:0.9rem;
+  padding:0.85rem 1.2rem;font-size:1.25rem;outline:none}
+.search-box input:focus{border-color:#ff5c8a}
+.search-box button{background:#ff5c8a;border:none;border-radius:0.9rem;color:#fff;font-weight:700;
+  font-size:1.2rem;padding:0 2.2rem}
+.hot-tags{display:flex;flex-wrap:wrap;gap:0.7rem;justify-content:center;max-width:80%}
+.tag{background:#1c1c26;border:0.12rem solid #2c2c3a;border-radius:2rem;padding:0.5rem 1.3rem;font-size:1rem}
+.hint{color:#8a8a9a;font-size:0.85rem;text-align:center;padding:0 1rem}
+.ep-mask{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(6,6,12,.97);display:none;z-index:60;
+  flex-direction:column;padding:1.6rem 2rem}
+.ep-mask.show{display:flex}
+.ep-head{display:flex;align-items:center;gap:1rem;margin-bottom:1rem}
+.ep-title{font-size:1.7rem;font-weight:800}
+.ep-grid{display:flex;flex-wrap:wrap;gap:0.8rem;overflow-y:auto;align-content:flex-start}
+.ep{width:6.5rem;background:#1c1c26;border:0.12rem solid #2c2c3a;border-radius:0.6rem;
+  padding:0.8rem 0.4rem;text-align:center;font-size:1rem;cursor:pointer}
+.keybar{display:flex;justify-content:center;flex-wrap:wrap;gap:1.6rem;color:#6e6e80;
+  font-size:0.85rem;padding:1.6rem 2rem 0.4rem}
+.keybar b{background:#22222e;border-radius:0.4rem;padding:0.2rem 0.7rem;color:#a8a8b8;margin-right:0.4rem}
+.loading{text-align:center;padding:4rem;font-size:1.2rem;color:#a8a8b8}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="logo">山影视 TV</div>
+  <div class="spacer"></div>
+  <button class="pill focusable" id="btn-home">首页</button>
+  <button class="pill focusable" id="btn-search">搜索</button>
+</div>
+
+<div class="page show" id="page-home">
+  <div class="hero focusable" id="hero" tabindex="0" style="display:none">
+    <div class="hero-poster"><img id="hero-img" alt=""></div>
+    <div class="hero-info">
+      <span class="badge">今日精选</span>
+      <div class="hero-title" id="hero-title"></div>
+      <div class="hero-meta" id="hero-meta"></div>
+      <div class="hero-note">按 OK 键搜索并观看</div>
+    </div>
+  </div>
+  <div class="section"><div class="section-head"><div class="section-title">热门电影</div>
+    <button class="refresh focusable" data-type="movie" tabindex="0">换一批 ⟳</button></div>
+    <div class="row" id="row-movie"><div class="status">正在加载…</div></div></div>
+  <div class="section"><div class="section-head"><div class="section-title">热门剧集</div>
+    <button class="refresh focusable" data-type="tv" tabindex="0">换一批 ⟳</button></div>
+    <div class="row" id="row-tv"><div class="status">正在加载…</div></div></div>
+  <div class="section"><div class="section-head"><div class="section-title">热门综艺</div>
+    <button class="refresh focusable" data-type="show" tabindex="0">换一批 ⟳</button></div>
+    <div class="row" id="row-show"><div class="status">正在加载…</div></div></div>
+  <div class="keybar"><span><b>↑ ↓ ← →</b>移动光标</span><span><b>OK</b>确认播放</span>
+    <span><b>返回键</b>返回上一页</span></div>
+</div>
+
+<div class="page" id="page-results">
+  <div class="section" style="margin-top:1rem"><div class="section-head">
+    <div class="section-title" id="results-title">搜索结果</div></div>
+    <div class="results-grid" id="results-grid"><div class="loading">正在搜索片源…</div></div></div>
+</div>
+
+<div class="mask" id="searchMask">
+  <div class="search-title">搜索影片</div>
+  <div class="search-box"><input id="tvSearchInput" type="text" placeholder="选中输入框输入片名，或按下面热门词" autocomplete="off">
+    <button class="focusable" id="btn-go" tabindex="0">搜索</button></div>
+  <div class="hot-tags" id="hotTags"></div>
+  <div class="hint">提示：光标移到输入框按 OK，用手机输入法或鼠标键盘输入片名</div>
+  <button class="pill focusable" id="btn-close-search" tabindex="0">关闭</button>
+</div>
+
+<div class="ep-mask" id="epMask">
+  <div class="ep-head"><div class="ep-title" id="ep-title">选集</div>
+    <div class="spacer"></div><button class="pill focusable" id="btn-close-ep" tabindex="0">返回</button></div>
+  <div class="ep-grid" id="ep-grid"></div>
+</div>
+
+<script>
+/* ===== 纯 ES5 自包含配置（不依赖 config.js / proxy-auth.js） =====
+   老电视盒子 WebView 不支持 async/await、动态 import()、
+   箭头函数、Promise，引用那些脚本会导致整段解析失败，
+   遥控器接口全部失效。这里全部用 var + function + XMLHttpRequest。 */
+var AUTH_HASH = 'ac592b987bce75f4fd69fcc068cbac7594fa8f2cebd7424932d8222ffb3e3bf0';
+var PROXY_URL = '/proxy/';
+var CF_PROXY = 'https://libretv-74y.pages.dev/proxy/';
+
+var API_SITES = {
+  dazhong:  {api:'https://cdn.dzzyapi.com/api.php/provide/vod', name:'大众资源'},
+  xigua:    {api:'https://caiji.xgzyapi.com/api.php/provide/vod', name:'西瓜资源'},
+  liangzi:  {api:'https://cj.lziapi.com/api.php/provide/vod', name:'量子资源'},
+  ffzyapi:  {api:'https://api.ffzyapi.com/api.php/provide/vod', name:'非凡影视'},
+  xinmangguo:{api:'https://caiji.mgzyapi.com/api.php/provide/vod', name:'新芒果'},
+  changzhang:{api:'https://api.changzhang.tv/api.php/provide/vod', name:'厂长资源'},
+  kankan:   {api:'https://f-1.cc/api.php/provide/vod', name:'看看资源'},
+  heimuer:  {api:'https://json.heimuer.xyz', name:'黑木耳'}
+};
+var SEARCH_SOURCES = ['dazhong','xigua','liangzi','ffzyapi','xinmangguo','changzhang','kankan','heimuer'];
+
+var HOT_WORDS = ['庆余年','狂飙','三体','繁花','甄嬛传','漫长的季节','狐妖小红娘','我的有罪之人'];
+var doubanPage = {movie:0, tv:0, show:0};
+var TAGS = {movie:'热门', tv:'热门', show:'综艺'};
+
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;')}
+
+/* ===== 根字号（按屏宽，兼容老 WebView） ===== */
+(function(){
+  function fit(){
+    var w = window.innerWidth || 1920;
+    var fs = Math.max(18, Math.min(40, w/80));
+    document.documentElement.style.fontSize = fs + 'px';
+  }
+  fit();
+  window.addEventListener('resize', fit);
+})();
+
+/* ===== ES5 XMLHttpRequest（带超时） ===== */
+function httpGet(url, timeout, ok, fail){
+  var xhr, done = false;
+  if (window.XMLHttpRequest) { xhr = new XMLHttpRequest(); }
+  else { xhr = new ActiveXObject('Microsoft.XMLHTTP'); }
+  var timer = setTimeout(function(){
+    if(!done){ done=true; try{xhr.abort();}catch(e){} if(fail) fail('timeout'); }
+  }, timeout || 10000);
+  xhr.onreadystatechange = function(){
+    if(xhr.readyState === 4 && !done){
+      done = true; clearTimeout(timer);
+      if(xhr.status>=200 && xhr.status<300){ if(ok) ok(xhr.responseText, xhr.status); }
+      else { if(fail) fail('http '+xhr.status, xhr.status); }
+    }
+  };
+  xhr.onerror = function(){ if(!done){ done=true; clearTimeout(timer); if(fail) fail('network'); } };
+  try{ xhr.open('GET', url, true); xhr.send(); }
+  catch(e){ done=true; clearTimeout(timer); if(fail) fail(String(e)); }
+}
+
+function buildProxyUrl(target){
+  return PROXY_URL + encodeURIComponent(target) + '?auth=' + encodeURIComponent(AUTH_HASH) + '&t=' + Date.now();
+}
+/* 代理请求：本地优先，失败自动切 CF。回调 cb(err, data) */
+function proxyFetchJSON(target, timeout, cb){
+  timeout = timeout || 10000;
+  httpGet(buildProxyUrl(target), timeout, function(txt){
+    try{ cb(null, JSON.parse(txt)); }catch(e){ cb('bad json'); }
+  }, function(err){
+    httpGet(CF_PROXY + encodeURIComponent(target), timeout, function(txt2){
+      try{ cb(null, JSON.parse(txt2)); }catch(e2){ cb('bad json'); }
+    }, function(err2){ cb(err2 || err); });
+  });
+}
+/* 图片：本地代理优先，失败 onerror 切 CF */
+function setProxyImage(img, target){
+  if(!target) return;
+  var localU = buildProxyUrl(target);
+  var cfU = CF_PROXY + encodeURIComponent(target);
+  img.onerror = function(){ img.onerror=null; if(img.src!==cfU){ img.src=cfU; } };
+  img.src = localU;
+}
+
+/* ===== 页面切换 ===== */
+function showPage(id){
+  var pages = document.querySelectorAll('.page');
+  for(var i=0;i<pages.length;i++){ pages[i].className = pages[i].className.replace(/\bshow\b/,''); }
+  document.getElementById(id).className += ' show';
+  window.scrollTo(0,0);
+  setTimeout(function(){ focusFirst(document.getElementById(id)); }, 60);
+}
+function goHome(){
+  closeMask('searchMask'); closeMask('epMask');
+  showPage('page-home');
+}
+
+/* ===== 豆瓣热门 ===== */
+function loadRow(type){
+  var box = document.getElementById('row-'+type);
+  var api = 'https://movie.douban.com/j/search_subjects?type='
+    + (type==='show'?'tv':type) + '&tag=' + encodeURIComponent(TAGS[type])
+    + '&sort=recommend&page_limit=18&page_start=' + doubanPage[type];
+  proxyFetchJSON(api, 12000, function(err, data){
+    if(err){ box.innerHTML='<div class="status">加载失败，按 OK 点「换一批」重试</div>'; return; }
+    var list = (data&&data.subjects)||[];
+    if(!list.length){ box.innerHTML='<div class="status">暂无数据，按 OK 点「换一批」重试</div>'; return; }
+    var html = '';
+    for(var i=0;i<list.length;i++){
+      var it=list[i];
+      var rate=(it.rate&&parseFloat(it.rate)>0)?'<span class="rate">'+esc(it.rate)+'</span>':'';
+      html += '<div class="card focusable" tabindex="0" data-title="'+esc(it.title)+'">'
+        + '<div class="poster"><img data-src="'+esc(it.cover||'')+'" alt="">'+rate+'</div>'
+        + '<div class="card-title">'+esc(it.title)+'</div></div>';
+    }
+    box.innerHTML = html;
+    var imgs = box.querySelectorAll('img[data-src]');
+    for(var j=0;j<imgs.length;j++){ if(imgs[j].getAttribute('data-src')) setProxyImage(imgs[j], imgs[j].getAttribute('data-src')); }
+    var cards = box.querySelectorAll('.card');
+    for(var k=0;k<cards.length;k++){
+      (function(el){ el.onclick = function(){ doSearch(el.getAttribute('data-title')); }; })(cards[k]);
+    }
+    if(type==='movie') buildHero(list);
+  });
+}
+function buildHero(list){
+  var pool=[]; for(var i=0;i<list.length;i++){ if(parseFloat(list[i].rate)>=7.5) pool.push(list[i]); }
+  var pick=(pool.length?pool:list)[0]; if(!pick) return;
+  var hero=document.getElementById('hero');
+  setProxyImage(document.getElementById('hero-img'), pick.cover||'');
+  document.getElementById('hero-title').textContent = pick.title||'';
+  document.getElementById('hero-meta').textContent = pick.rate?('豆瓣评分 '+pick.rate):'';
+  hero.setAttribute('data-title', pick.title||'');
+  hero.onclick=function(){ doSearch(hero.getAttribute('data-title')); };
+  hero.style.display='flex';
+}
+
+/* ===== 搜索（页内完成，集齐后渲染） ===== */
+function doSearch(kw){
+  kw = String(kw||'').trim();
+  if(!kw) return;
+  closeMask('searchMask'); closeMask('epMask');
+  document.getElementById('results-title').textContent = '「'+kw+'」的搜索结果';
+  document.getElementById('results-grid').innerHTML='<div class="loading">正在搜索片源…</div>';
+  showPage('page-results');
+
+  var results = [];
+  var pending = SEARCH_SOURCES.length;
+  var finished = false;
+  function finish(){
+    if(finished) return; finished = true;
+    renderResults(results, kw);
+  }
+  setTimeout(finish, 12000); // 总超时，避免个别源卡住
+  for(var idx=0; idx<SEARCH_SOURCES.length; idx++){
+    (function(source){
+      var s = API_SITES[source];
+      if(!s){ pending--; if(pending<=0) finish(); return; }
+      var url = s.api + '?ac=videolist&wd=' + encodeURIComponent(kw);
+      proxyFetchJSON(url, 10000, function(err, data){
+        if(!err){
+          var list=(data&&data.list)||[];
+          for(var i=0;i<list.length;i++){
+            var it=list[i];
+            results.push({
+              id:it.vod_id,
+              name:it.vod_name||it.name||'未命名',
+              pic:it.vod_pic||'',
+              remark:it.vod_remarks||it.vod_note||'',
+              playUrl:it.vod_play_url||'',
+              source:source,
+              sourceName:s.name||source
+            });
+          }
+        }
+        pending--; if(pending<=0) finish();
+      });
+    })(SEARCH_SOURCES[idx]);
+  }
+}
+function renderResults(results, kw){
+  var grid=document.getElementById('results-grid');
+  if(!results.length){ grid.innerHTML='<div class="loading">没有搜到相关影片，换个片名试试</div>'; return; }
+  var seen={}, uniq=[];
+  for(var i=0;i<results.length;i++){
+    var k=results[i].source+'_'+results[i].id;
+    if(!seen[k]){seen[k]=1;uniq.push(results[i]);}
+  }
+  var html='';
+  for(var j=0;j<uniq.length;j++){
+    var it=uniq[j];
+    html+='<div class="rcard focusable" tabindex="0" data-i="'+j+'">'
+      +'<div class="rposter"><img data-pic="'+esc(it.pic)+'" alt="">'
+      +'<span class="src-tag">'+esc(it.sourceName)+'</span></div>'
+      +'<div class="rtitle">'+esc(it.name)+'</div>'
+      +'<div class="rmeta">'+esc(it.remark||'点击播放')+'</div></div>';
+  }
+  grid.innerHTML=html;
+  window._tvResults=uniq;
+  var imgs=grid.querySelectorAll('img[data-pic]');
+  for(var a=0;a<imgs.length;a++){
+    var pic=imgs[a].getAttribute('data-pic');
+    if(pic && /^https?:/.test(pic)) setProxyImage(imgs[a], pic);
+  }
+  var cards=grid.querySelectorAll('.rcard');
+  for(var b=0;b<cards.length;b++){
+    (function(el){ el.onclick=function(){ openDetail(uniq[parseInt(el.getAttribute('data-i'),10)]); }; })(cards[b]);
+  }
+  setTimeout(function(){ focusFirst(grid, '.rcard'); }, 60);
+}
+
+/* ===== 详情 + 选集 ===== */
+function parseEpisodes(raw){
+  var segs=String(raw||'').split('$$$');
+  var best=[];
+  for(var s=0;s<segs.length;s++){
+    var eps=[];
+    var parts=segs[s].split('#');
+    for(var i=0;i<parts.length;i++){
+      var p=parts[i].split('$');
+      var name=p[0]||('第'+(i+1)+'集');
+      var u=p[1]||'';
+      if(/^https?:/.test(u)) eps.push({name:name, url:u});
+    }
+    if(!eps.length) continue;
+    var m3u8Count=0;
+    for(var k2=0;k2<eps.length;k2++){ if(/\.m3u8/i.test(eps[k2].url)) m3u8Count++; }
+    if(m3u8Count>0 && (best.length===0 || eps.length>best.length)) best=eps;
+    else if(best.length===0) best=eps;
+  }
+  return best;
+}
+function renderEpisodes(item, eps){
+  var grid=document.getElementById('ep-grid');
+  if(!eps.length){ grid.innerHTML='<div class="loading">暂无可播放地址，返回换一个片源</div>'; return; }
+  var html='';
+  for(var i=0;i<eps.length;i++){
+    html+='<div class="ep focusable" tabindex="0" data-url="'+esc(eps[i].url)+'" data-i="'+i+'">'+esc(eps[i].name)+'</div>';
+  }
+  grid.innerHTML=html;
+  grid.scrollTop=0;
+  var nodes=grid.querySelectorAll('.ep');
+  for(var k=0;k<nodes.length;k++){
+    (function(el){
+      el.onclick=function(){
+        var u=el.getAttribute('data-url');
+        if(!u) return;
+        var player='tvplayer.html?url='+encodeURIComponent(u)
+          +'&title='+encodeURIComponent(item.name)
+          +'&index='+encodeURIComponent(el.getAttribute('data-i'))
+          +'&source='+encodeURIComponent(item.sourceName)
+          +'&source_code='+encodeURIComponent(item.source);
+        location.href=player;
+      };
+    })(nodes[k]);
+  }
+  setTimeout(function(){ focusFirst(grid, '.ep'); }, 60);
+}
+function openDetail(item){
+  if(!item) return;
+  document.getElementById('ep-title').textContent = item.name;
+  openMask('epMask', '.ep');
+  var eps = parseEpisodes(item.playUrl);
+  if(eps.length){ renderEpisodes(item, eps); return; }
+  document.getElementById('ep-grid').innerHTML='<div class="loading">正在读取播放地址…</div>';
+  var s=API_SITES[item.source];
+  var apiBase = s && s.api ? s.api : '';
+  if(apiBase.indexOf('/api.php/provide/vod')<0 && apiBase.indexOf('/api.php')<0){
+    apiBase = apiBase.replace(/\/$/,'') + '/api.php/provide/vod';
+  }
+  var url = apiBase + '?ac=videolist&ids=' + encodeURIComponent(item.id);
+  proxyFetchJSON(url, 10000, function(err, data){
+    if(err){ document.getElementById('ep-grid').innerHTML='<div class="loading">读取失败，返回换一个片源</div>'; return; }
+    var vlist=(data&&data.list)||[];
+    var v=vlist[0]||{};
+    renderEpisodes(item, parseEpisodes(v.vod_play_url||''));
+  });
+}
+
+/* ===== 浮层 ===== */
+function openMask(id, prefer){
+  document.getElementById(id).className += ' show';
+  setTimeout(function(){ focusFirst(document.getElementById(id), prefer); }, 80);
+}
+function closeMask(id){ document.getElementById(id).className = document.getElementById(id).className.replace(/\bshow\b/,''); }
+function openSearch(){ openMask('searchMask', '#tvSearchInput'); setTimeout(function(){document.getElementById('tvSearchInput').focus();},120); }
+
+/* ===== 遥控器导航（纯 ES5） ===== */
+function isVisible(el){
+  if(el.disabled || el.style.display==='none') return false;
+  var r=el.getBoundingClientRect();
+  if(r.width<=0 || r.height<=0) return false;
+  var p=el.parentNode;
+  while(p && p!==document){
+    var cs=window.getComputedStyle?window.getComputedStyle(p):null;
+    if(cs && (cs.display==='none'||cs.visibility==='hidden')) return false;
+    p=p.parentNode;
+  }
+  return true;
+}
+function focusables(root){
+  root = root || document;
+  var all = root.querySelectorAll('.focusable,[tabindex="0"],input,button');
+  var out=[];
+  for(var i=0;i<all.length;i++){ if(isVisible(all[i])) out.push(all[i]); }
+  return out;
+}
+function focusFirst(root, prefer){
+  root = root || document;
+  var f = focusables(root);
+  if(prefer){
+    var p = root.querySelector ? root.querySelector(prefer) : null;
+    if(p && f.indexOf(p)>=0){ p.focus(); return p; }
+  }
+  if(f.length){ f[0].focus(); return f[0]; }
+  return null;
+}
+function activeScope(){
+  if(hasClass('epMask','show')) return document.getElementById('epMask');
+  if(hasClass('searchMask','show')) return document.getElementById('searchMask');
+  if(hasClass('page-results','show')) return document.getElementById('page-results');
+  return document.getElementById('page-home');
+}
+function hasClass(id, c){ return (' '+document.getElementById(id).className+' ').indexOf(' '+c+' ')>=0; }
+function moveFocus(dir){
+  var scope=activeScope();
+  var cur=document.activeElement;
+  var all=focusables(scope);
+  if(!all.length){ all=focusables(document); }
+  if(!all.length) return;
+  if(!cur || all.indexOf(cur)<0){ all[0].focus(); return; }
+  var r=cur.getBoundingClientRect();
+  var cx=r.left+r.width/2, cy=r.top+r.height/2;
+  var best=null, bestScore=999999999;
+  for(var i=0;i<all.length;i++){
+    if(all[i]===cur) continue;
+    var b=all[i].getBoundingClientRect();
+    if(b.width===0&&b.height===0) continue;
+    var bx=b.left+b.width/2, by=b.top+b.height/2;
+    var dx=bx-cx, dy=by-cy;
+    var main, cross;
+    if(dir==='left'){ main=-dx; cross=Math.abs(dy); if(dx>=0) continue; }
+    else if(dir==='right'){ main=dx; cross=Math.abs(dy); if(dx<=0) continue; }
+    else if(dir==='up'){ main=-dy; cross=Math.abs(dx); if(dy>=0) continue; }
+    else { main=dy; cross=Math.abs(dx); if(dy<=0) continue; }
+    if(main<=0) continue;
+    var score=main + cross*2.2;
+    if(score<bestScore){bestScore=score;best=all[i];}
+  }
+  if(best){
+    best.focus();
+    try{ best.scrollIntoView(true); }catch(e){}
+  }
+}
+function doBack(){
+  if(hasClass('epMask','show')){ closeMask('epMask'); return true; }
+  if(hasClass('searchMask','show')){ closeMask('searchMask'); return true; }
+  if(hasClass('page-results','show')){ goHome(); return true; }
+  return false;
+}
+document.addEventListener('keydown', function(e){
+  var k=e.key || (e.keyCode===37?'ArrowLeft':e.keyCode===39?'ArrowRight':e.keyCode===38?'ArrowUp':e.keyCode===40?'ArrowDown':'');
+  if(k==='ArrowLeft'){e.preventDefault();moveFocus('left');}
+  else if(k==='ArrowRight'){e.preventDefault();moveFocus('right');}
+  else if(k==='ArrowUp'){e.preventDefault();moveFocus('up');}
+  else if(k==='ArrowDown'){e.preventDefault();moveFocus('down');}
+  else if(k==='Escape'||k==='Backspace'){ doBack(); }
+  else if(k==='Enter'){
+    var el=document.activeElement;
+    if(el && el.id==='tvSearchInput'){ doSearch(el.value); }
+    else if(el && typeof el.click==='function'){ el.click(); }
+  }
+});
+
+/* ===== 供原生层(遥控器)调用的接口 ===== */
+window.tvMove = function(dir){ moveFocus(dir); };
+window.tvEnter = function(){
+  var el = document.activeElement;
+  if(el && el.id === 'tvSearchInput'){ doSearch(el.value); return; }
+  if(el && typeof el.click === 'function'){ el.click(); }
+};
+window.tvBack = function(){ doBack(); };
+
+/* ===== 事件绑定 ===== */
+document.getElementById('btn-home').onclick=goHome;
+document.getElementById('btn-search').onclick=openSearch;
+document.getElementById('btn-close-search').onclick=function(){closeMask('searchMask');};
+document.getElementById('btn-close-ep').onclick=function(){closeMask('epMask');};
+document.getElementById('btn-go').onclick=function(){doSearch(document.getElementById('tvSearchInput').value);};
+document.getElementById('tvSearchInput').onkeydown=function(e){
+  if((e.key&&e.key==='Enter')||e.keyCode===13){ e.preventDefault(); doSearch(this.value); }
+};
+document.getElementById('hotTags').innerHTML = (function(){
+  var h=''; for(var i=0;i<HOT_WORDS.length;i++){ h+='<button class="tag focusable" tabindex="0">'+esc(HOT_WORDS[i])+'</button>'; } return h;
+})();
+var tags=document.querySelectorAll('#hotTags .tag');
+for(var ti=0;ti<tags.length;ti++){ (function(el){ el.onclick=function(){ doSearch(el.textContent||el.innerText); }; })(tags[ti]); }
+var refreshes=document.querySelectorAll('.refresh');
+for(var ri=0;ri<refreshes.length;ri++){ (function(el){ el.onclick=function(){ doubanPage[el.getAttribute('data-type')]+=18; loadRow(el.getAttribute('data-type')); }; })(refreshes[ri]); }
+
+/* ===== 启动 ===== */
+loadRow('movie');
+loadRow('tv');
+loadRow('show');
+setTimeout(function(){ focusFirst(document.getElementById('page-home'), '.card'); }, 300);
+</script>
+</body>
+</html>
