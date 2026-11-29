@@ -11,7 +11,7 @@
 html{font-size:24px;scrollbar-width:none}
 html,body{background:#151b2b;color:#f2f2f5;min-height:100%;overflow-x:hidden}
 body::-webkit-scrollbar{display:none}
-body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;font-size:1rem;padding-bottom:2rem}
+body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;font-size:1rem;padding:5rem 0 2rem}
 button,input{font-family:inherit;font-size:inherit;color:inherit}
 a{color:inherit;text-decoration:none}
 :focus{outline:none}
@@ -22,7 +22,8 @@ a{color:inherit;text-decoration:none}
 .focusable{transition:transform .12s ease, box-shadow .12s ease, border-color .12s ease}
 
 /* ===== 顶栏：与网页版一致（首页 / 搜索框 / 搜索） ===== */
-.topbar{display:flex;align-items:center;gap:0.9rem;padding:0.9rem 2rem;background:#1a2132}
+.topbar{display:flex;align-items:center;gap:0.9rem;padding:0.9rem 2rem;background:#1a2132;
+  position:fixed;top:0;left:0;right:0;z-index:40}
 .pill{background:#171720;border:0.12rem solid #2c2c3a;border-radius:0.7rem;
   padding:0.6rem 1.4rem;font-size:1rem;white-space:nowrap}
 .pill.home,.pill.go{background:#fff;color:#151515;border-color:#fff;font-weight:700}
@@ -78,6 +79,14 @@ a{color:inherit;text-decoration:none}
 .ep-grid{display:flex;flex-wrap:wrap;gap:0.8rem;overflow-y:auto;align-content:flex-start}
 .ep{width:6.5rem;background:#1c1c26;border:0.12rem solid #2c2c3a;border-radius:0.6rem;
   padding:0.8rem 0.4rem;text-align:center;font-size:1rem;cursor:pointer}
+.src-note{font-size:0.95rem;color:#9aa4b8;margin-bottom:0.9rem;line-height:1.5}
+.src-grid{display:flex;flex-wrap:wrap;gap:0.7rem;overflow-y:auto;align-content:flex-start}
+.src-item{width:23%;background:#1c1c26;border:0.12rem solid #2c2c3a;border-radius:0.6rem;
+  padding:0.7rem 0.9rem;font-size:0.95rem;cursor:pointer;line-height:1.35}
+.src-item.on{background:#2a1c2c;border-color:#ff4081;color:#fff}
+.src-item .nm{font-weight:700}
+.src-item .st{font-size:0.8rem;color:#8a8a9a;margin-top:0.25rem}
+.src-item.on .st{color:#ff9dbb}
 .keybar{display:flex;justify-content:center;flex-wrap:wrap;gap:1.6rem;color:#6e7a90;
   font-size:0.85rem;padding:1.6rem 2rem 0.4rem}
 .keybar b{background:#22293a;border-radius:0.4rem;padding:0.2rem 0.7rem;color:#a8b0c0;margin-right:0.4rem}
@@ -89,6 +98,7 @@ a{color:inherit;text-decoration:none}
   <button class="pill home focusable" id="btn-home">首页</button>
   <input class="topsearch focusable" id="tvSearchInput" type="text" placeholder="搜索你喜欢的视频..." autocomplete="off">
   <button class="pill go focusable" id="btn-search">搜索</button>
+  <button class="pill focusable" id="btn-settings" tabindex="0">设置</button>
 </div>
 
 <div class="page show" id="page-home">
@@ -121,6 +131,16 @@ a{color:inherit;text-decoration:none}
   <div class="ep-grid" id="ep-grid"></div>
 </div>
 
+<div class="ep-mask" id="settingsMask">
+  <div class="ep-head"><div class="ep-title">数据源设置</div>
+    <div class="spacer"></div>
+    <button class="pill focusable" id="btn-src-all" tabindex="0">全选</button>
+    <button class="pill focusable" id="btn-src-none" tabindex="0">全不选</button>
+    <button class="pill focusable" id="btn-close-settings" tabindex="0">保存返回</button></div>
+  <div class="src-note">勾选参与搜索的数据源。默认只启用已验证可用的源；勾太多会明显拖慢搜索。</div>
+  <div class="src-grid" id="srcGrid"></div>
+</div>
+
 <script>
 /* ===== 纯 ES5 自包含配置（不依赖 config.js / proxy-auth.js） =====
    老电视盒子 WebView 不支持 async/await、动态 import()、
@@ -130,16 +150,77 @@ var PROXY_URL = '/proxy/';
 var CF_PROXY = 'https://libretv-74y.pages.dev/proxy/';
 
 var API_SITES = {
-  dazhong:  {api:'https://cdn.dzzyapi.com/api.php/provide/vod', name:'大众资源'},
-  xigua:    {api:'https://caiji.xgzyapi.com/api.php/provide/vod', name:'西瓜资源'},
+  dyttzy:   {api:'http://caiji.dyttzyapi.com/api.php/provide/vod/at/xml/', name:'电影天堂资源'},
+  ruyi:     {api:'https://cj.rycjapi.com', name:'如意资源'},
+  bfzy:     {api:'https://bfzyapi.com', name:'暴风资源'},
+  tyyszy:   {api:'https://tyyszy.com', name:'天涯资源'},
+  xiaomaomi:{api:'https://zy.xiaomaomi.cc', name:'小猫咪资源'},
+  ffzy:     {api:'http://ffzy5.tv', name:'非凡影视'},
+  heimuer:  {api:'https://json.heimuer.xyz', name:'黑木耳'},
+  zy360:    {api:'https://360zy.com', name:'360资源'},
+  wolong:   {api:'https://wolongzyw.com', name:'卧龙资源'},
+  hwba:     {api:'https://cjhwba.com', name:'华为吧资源'},
+  jisu:     {api:'https://jszyapi.com', name:'极速资源'},
+  dbzy:     {api:'https://dbzy.com', name:'豆瓣资源'},
+  mozhua:   {api:'https://mozhuazy.com', name:'魔爪资源'},
+  mdzy:     {api:'https://www.mdzyapi.com', name:'魔都资源'},
+  zuid:     {api:'https://api.zuidapi.com', name:'最大资源'},
+  yinghua:  {api:'https://m3u8.apiyhzy.com', name:'樱花资源'},
+  baidu:    {api:'https://api.apibdzy.com', name:'百度云资源'},
+  wujin:    {api:'https://api.wujinapi.me', name:'无尽资源'},
   liangzi:  {api:'https://cj.lziapi.com/api.php/provide/vod', name:'量子资源'},
-  ffzyapi:  {api:'https://api.ffzyapi.com/api.php/provide/vod', name:'非凡影视'},
-  xinmangguo:{api:'https://caiji.mgzyapi.com/api.php/provide/vod', name:'新芒果'},
+  wwzy:     {api:'https://wwzy.tv', name:'旺旺短剧'},
+  ikun:     {api:'https://ikunzyapi.com', name:'iKun资源'},
+  ffzyapi:  {api:'https://api.ffzyapi.com/api.php/provide/vod', name:'非凡影视API'},
+  maotai:   {api:'https://caiji.maotaizy.cc/api.php/provide/vod', name:'茅台资源'},
+  jszyapi:  {api:'https://jszyapi.com/api.php/provide/vod', name:'极速资源API'},
+  jszyjson: {api:'https://jszyapi.com/api.php/provide/vod/at/json', name:'极速资源JSON'},
+  mdzyapi:  {api:'https://www.mdzyapi.com/api.php/provide/vod', name:'魔都资源API'},
+  zuidapi:  {api:'https://api.zuidapi.com/api.php/provide/vod', name:'最大资源API'},
+  wujinapi: {api:'https://api.wujinapi.me/api.php/provide/vod', name:'无尽资源API'},
+  apibdzy:  {api:'https://api.apibdzy.com/api.php/provide/vod', name:'百度资源API'},
+  hongniu:  {api:'https://www.hongniuzy2.com/api.php/provide/vod', name:'红牛资源'},
+  iqiyizy:  {api:'https://iqiyizyapi.com/api.php/provide/vod', name:'爱奇艺资源'},
+  maoyan:   {api:'https://api.maoyanapi.top/api.php/provide/vod', name:'猫眼资源'},
+  zy360zz:  {api:'https://360zyzz.com/api.php/provide/vod', name:'360资源'},
+  moduapi:  {api:'https://caiji.moduapi.cc/api.php/provide/vod', name:'魔都动漫'},
+  ukuapi:   {api:'https://api.ukuapi88.com/api.php/provide/vod', name:'优酷资源'},
+  guangsu:  {api:'https://api.guangsuapi.com/api.php/provide/vod', name:'光速资源'},
+  xigua:    {api:'https://caiji.xgzyapi.com/api.php/provide/vod', name:'西瓜资源'},
+  dazhong:  {api:'https://cdn.dzzyapi.com/api.php/provide/vod', name:'大众资源'},
+  xinmangguo:{api:'https://caiji.mgzyapi.com/api.php/provide/vod', name:'新芒果资源'},
   changzhang:{api:'https://api.changzhang.tv/api.php/provide/vod', name:'厂长资源'},
-  kankan:   {api:'https://f-1.cc/api.php/provide/vod', name:'看看资源'},
-  heimuer:  {api:'https://json.heimuer.xyz', name:'黑木耳'}
+  kankan:   {api:'https://f-1.cc/api.php/provide/vod', name:'看看资源'}
 };
-var SEARCH_SOURCES = ['dazhong','xigua','liangzi','ffzyapi','xinmangguo','changzhang','kankan','heimuer'];
+var DEFAULT_SOURCES = ['dazhong','xigua','liangzi','ffzyapi','xinmangguo','changzhang','kankan','heimuer'];
+var SRC_KEY = 'tv_sources_v1';
+var activeSources = [];
+var typedValue = '';
+
+function loadSourcePref(){
+  var arr = DEFAULT_SOURCES.slice();
+  try{
+    var raw = localStorage.getItem(SRC_KEY);
+    if(raw){
+      var saved = JSON.parse(raw);
+      if(saved && saved.length) arr = saved;
+    }
+  }catch(e){}
+  activeSources = [];
+  for(var i=0;i<arr.length;i++){
+    if(API_SITES[arr[i]] && activeSources.indexOf(arr[i])<0) activeSources.push(arr[i]);
+  }
+}
+function saveSourcePref(){
+  try{ localStorage.setItem(SRC_KEY, JSON.stringify(activeSources)); }catch(e){}
+}
+function apiBase(s){
+  var a = s && s.api ? s.api : '';
+  if(a.indexOf('/api.php/provide/vod')<0 && a.indexOf('/api.php')<0 && a.indexOf('/at/')<0){
+    a = a.replace(/\/$/,'') + '/api.php/provide/vod';
+  }
+  return a;
+}
 
 var TAG_SETS = {
   movie:['热门','华语','欧美','韩国','日本','动画','喜剧','动作','科幻'],
@@ -274,32 +355,40 @@ function loadDouban(){
     for(var k=0;k<cards.length;k++){
       (function(el){ el.onclick = function(){ doSearch(el.getAttribute('data-title')); }; })(cards[k]);
     }
-    setTimeout(function(){ focusFirst(box, '.gcard'); }, 80);
+    setTimeout(function(){
+      if(hasClass('settingsMask','show')||hasClass('epMask','show')) return;
+      focusFirst(box, '.gcard');
+    }, 80);
   });
 }
 
 /* ===== 搜索（页内完成，集齐后渲染） ===== */
 function doSearch(kw){
-  kw = String(kw||'').trim();
+  kw = String(kw||typedValue||'').trim();
   if(!kw) return;
-  closeMask('epMask');
+  closeMask('epMask'); closeMask('settingsMask');
   document.getElementById('results-title').textContent = '「'+kw+'」的搜索结果';
   document.getElementById('results-grid').innerHTML='<div class="loading">正在搜索片源…</div>';
   showPage('page-results', '.rcard');
 
+  var sources = activeSources.slice();
+  if(!sources.length){
+    document.getElementById('results-grid').innerHTML='<div class="loading">没有启用任何数据源，请到「设置」勾选</div>';
+    return;
+  }
   var results = [];
-  var pending = SEARCH_SOURCES.length;
+  var pending = sources.length;
   var finished = false;
   function finish(){
     if(finished) return; finished = true;
     renderResults(results, kw);
   }
   setTimeout(finish, 12000);
-  for(var idx=0; idx<SEARCH_SOURCES.length; idx++){
+  for(var idx=0; idx<sources.length; idx++){
     (function(source){
       var s = API_SITES[source];
       if(!s){ pending--; if(pending<=0) finish(); return; }
-      var url = s.api + '?ac=videolist&wd=' + encodeURIComponent(kw);
+      var url = apiBase(s) + '?ac=videolist&wd=' + encodeURIComponent(kw);
       proxyFetchJSON(url, 10000, function(err, data){
         if(!err){
           var list=(data&&data.list)||[];
@@ -318,7 +407,7 @@ function doSearch(kw){
         }
         pending--; if(pending<=0) finish();
       });
-    })(SEARCH_SOURCES[idx]);
+    })(sources[idx]);
   }
 }
 function renderResults(results, kw){
@@ -407,11 +496,8 @@ function openDetail(item){
   if(eps.length){ renderEpisodes(item, eps); return; }
   document.getElementById('ep-grid').innerHTML='<div class="loading">正在读取播放地址…</div>';
   var s=API_SITES[item.source];
-  var apiBase = s && s.api ? s.api : '';
-  if(apiBase.indexOf('/api.php/provide/vod')<0 && apiBase.indexOf('/api.php')<0){
-    apiBase = apiBase.replace(/\/$/,'') + '/api.php/provide/vod';
-  }
-  var url = apiBase + '?ac=videolist&ids=' + encodeURIComponent(item.id);
+  var baseUrl = apiBase(s);
+  var url = baseUrl + '?ac=videolist&ids=' + encodeURIComponent(item.id);
   proxyFetchJSON(url, 10000, function(err, data){
     if(err){ document.getElementById('ep-grid').innerHTML='<div class="loading">读取失败，返回换一个片源</div>'; return; }
     var vlist=(data&&data.list)||[];
@@ -459,9 +545,19 @@ function focusFirst(root, prefer){
 }
 function hasClass(id, c){ return (' '+document.getElementById(id).className+' ').indexOf(' '+c+' ')>=0; }
 function activeScope(){
+  if(hasClass('settingsMask','show')) return document.getElementById('settingsMask');
   if(hasClass('epMask','show')) return document.getElementById('epMask');
-  if(hasClass('page-results','show')) return document.getElementById('page-results');
-  return document.getElementById('page-home');
+  // 顶栏是 page-home 的兄弟节点，必须把整个 document 纳入候选，
+  // 否则从海报按“上”永远到不了搜索框和搜索按钮。
+  return document;
+}
+function ensureVisible(el){
+  try{
+    var r=el.getBoundingClientRect();
+    var h=window.innerHeight||1080;
+    if(r.top<90) window.scrollBy(0, r.top-100);
+    else if(r.bottom>h-40) window.scrollBy(0, r.bottom-h+60);
+  }catch(e){}
 }
 function moveFocus(dir){
   var scope=activeScope();
@@ -485,15 +581,19 @@ function moveFocus(dir){
     else if(dir==='up'){ main=-dy; cross=Math.abs(dx); if(dy>=0) continue; }
     else { main=dy; cross=Math.abs(dx); if(dy<=0) continue; }
     if(main<=0) continue;
-    var score=main + cross*2.2;
+    var horizontal = (dir==='left'||dir==='right');
+    var threshold = horizontal ? Math.max(r.height, b.height)/2 : Math.max(r.width, b.width)/2;
+    var aligned = horizontal ? Math.abs(dy)<threshold : Math.abs(dx)<threshold;
+    var score = main + (aligned ? 0 : cross*6);
     if(score<bestScore){bestScore=score;best=all[i];}
   }
   if(best){
     best.focus();
-    try{ best.scrollIntoView(true); }catch(e){}
+    ensureVisible(best);
   }
 }
 function doBack(){
+  if(hasClass('settingsMask','show')){ closeMask('settingsMask'); return true; }
   if(hasClass('epMask','show')){ closeMask('epMask'); return true; }
   if(hasClass('page-results','show')){ goHome(); return true; }
   return false;
@@ -516,10 +616,10 @@ document.addEventListener('keydown', function(e){
 window.tvMove = function(dir){ moveFocus(dir); };
 window.tvEnter = function(){
   var el = document.activeElement;
-  if(el && el.id === 'tvSearchInput'){ doSearch(el.value); return; }
+  if(el && el.id === 'tvSearchInput'){ submitInput(); return; }
   if(el && typeof el.click === 'function'){ el.click(); }
 };
-window.tvBack = function(){ doBack(); };
+window.tvBack = function(){ return doBack(); };
 
 /* ===== 事件绑定 ===== */
 document.getElementById('btn-home').onclick=goHome;
@@ -530,9 +630,61 @@ document.getElementById('btn-search').onclick=function(){
   try{ input.select(); }catch(e){}
 };
 document.getElementById('btn-close-ep').onclick=function(){closeMask('epMask');};
-document.getElementById('tvSearchInput').onkeydown=function(e){
-  if((e.key&&e.key==='Enter')||e.keyCode===13){ e.preventDefault(); doSearch(this.value); }
+var inputEl = document.getElementById('tvSearchInput');
+inputEl.onfocus = function(){ if(window.ShanTV && ShanTV.setTyping) ShanTV.setTyping(true); };
+inputEl.onblur = function(){ if(window.ShanTV && ShanTV.setTyping) ShanTV.setTyping(false); };
+inputEl.oninput = function(){ typedValue = this.value; };
+function submitInput(){
+  var v = String(inputEl.value || typedValue || '').trim();
+  if(!v) return;
+  try{ inputEl.blur(); }catch(e){}
+  doSearch(v);
+}
+inputEl.onkeydown=function(e){
+  if((e.key&&e.key==='Enter')||e.keyCode===13){ e.preventDefault(); submitInput(); }
 };
+
+/* ===== 数据源设置 ===== */
+function renderSources(){
+  var html='';
+  for(var k in API_SITES){
+    if(!API_SITES.hasOwnProperty(k)) continue;
+    var on = activeSources.indexOf(k)>=0;
+    html += '<div class="src-item focusable'+(on?' on':'')+'" tabindex="0" data-k="'+esc(k)+'">'
+      + '<div class="nm">'+esc(API_SITES[k].name)+' · '+esc(k)+'</div>'
+      + '<div class="st">'+(on?'已启用 · OK 关闭':'已关闭 · OK 启用')+'</div></div>';
+  }
+  document.getElementById('srcGrid').innerHTML = html;
+  var nodes = document.querySelectorAll('#srcGrid .src-item');
+  for(var i=0;i<nodes.length;i++){
+    (function(el){
+      el.onclick = function(){
+        var key = el.getAttribute('data-k');
+        var idx = activeSources.indexOf(key);
+        var nowOn = false;
+        if(idx>=0) activeSources.splice(idx,1);
+        else { activeSources.push(key); nowOn = true; }
+        saveSourcePref();
+        el.className = 'src-item focusable' + (nowOn?' on':'');
+        el.querySelector('.st').textContent = nowOn?'已启用 · OK 关闭':'已关闭 · OK 启用';
+      };
+    })(nodes[i]);
+  }
+}
+function setAllSources(on){
+  activeSources = [];
+  if(on){ for(var k in API_SITES){ if(API_SITES.hasOwnProperty(k)) activeSources.push(k); } }
+  saveSourcePref();
+  renderSources();
+  setTimeout(function(){ focusFirst(document.getElementById('settingsMask'), '.src-item'); }, 60);
+}
+document.getElementById('btn-settings').onclick=function(){
+  renderSources();
+  openMask('settingsMask', '.src-item');
+};
+document.getElementById('btn-close-settings').onclick=function(){ closeMask('settingsMask'); };
+document.getElementById('btn-src-all').onclick=function(){ setAllSources(true); };
+document.getElementById('btn-src-none').onclick=function(){ setAllSources(false); };
 var typePills=document.querySelectorAll('.type-pill');
 for(var pi=0;pi<typePills.length;pi++){
   (function(el){
@@ -557,6 +709,7 @@ document.getElementById('btn-refresh').onclick=function(){
 };
 
 /* ===== 启动 ===== */
+loadSourcePref();
 renderTags();
 loadDouban();
 </script>
