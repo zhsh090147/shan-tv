@@ -64,7 +64,9 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             e.printStackTrace();
         }
-        webView.loadUrl(isTv ? BASE + "/tv.html" : BASE + "/");
+        // 纯 TV 版：无条件进入电视桌面，不再依赖 detectTv（国产盒子常误判为手机）
+        isTv = true;
+        webView.loadUrl(BASE + "/tv.html");
     }
 
     /**
