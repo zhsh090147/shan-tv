@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>山影视 TV 播放器</title>
+<style>
+/* 纯 ES5 播放器：不加载任何 ES6 脚本，只用 hls.js(ES5) + 原生 video */
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{background:#000;color:#fff;height:100%;overflow:hidden;font-family:"Microsoft YaHei","PingFang SC",sans-serif}
+#stage{position:fixed;top:0;left:0;right:0;bottom:0}
+video{width:100%;height:100%;background:#000;display:block;object-fit:contain}
+#bar{position:absolute;top:0;left:0;right:0;display:flex;align-items:center;gap:1rem;
+  padding:1rem 2rem;background:-webkit-linear-gradient(top,rgba(0,0,0,.75),rgba(0,0,0,0));z-index:10}
+#pname{font-size:1.9rem;font-weight:800;text-shadow:0 0.1rem 0.4rem #000;flex:1;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pnum{font-size:1.4rem;color:#ffb3cd}
+#btn-back{font-size:1.2rem;padding:0.5rem 1.3rem;border:0.12rem solid #555;border-radius:2rem;background:rgba(0,0,0,.4)}
+#btn-back:focus{border-color:#ff5c8a;box-shadow:0 0 0 0.15rem #ff5c8a;outline:none}
+#loading{position:absolute;top:50%;left:50%;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);
+  text-align:center;z-index:5}
+#loading .spin{width:5rem;height:5rem;border:0.5rem solid #333;border-top-color:#ff5c8a;
+  border-radius:50%;margin:0 auto 1.2rem;-webkit-animation:sp 1s linear infinite;animation:sp 1s linear infinite}
+@-webkit-keyframes sp{to{-webkit-transform:rotate(360deg)}}
+@keyframes sp{to{transform:rotate(360deg)}}
+#loading .lt{font-size:1.4rem;color:#ddd}
+#err{position:absolute;top:50%;left:50%;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);
+  text-align:center;z-index:8;max-width:80%;display:none}
+#err .et{font-size:2rem;color:#ff6b6b;margin-bottom:1rem}
+#err .ed{font-size:1.2rem;color:#bbb;line-height:1.6;margin-bottom:1.5rem;word-break:break-all}
+#err .eb{display:inline-block;padding:0.7rem 2rem;border:0.15rem solid #ff5c8a;border-radius:2rem;
+  background:rgba(255,92,138,.2);font-size:1.4rem}
+#err .eb:focus{background:#ff5c8a;outline:none}
+#toast{position:absolute;bottom:4rem;left:50%;-webkit-transform:translateX(-50%);transform:translateX(-50%);
+  background:rgba(0,0,0,.8);padding:0.7rem 1.8rem;border-radius:2rem;font-size:1.4rem;z-index:20;display:none}
+#help{position:absolute;bottom:1.5rem;left:2rem;font-size:1rem;color:#888;z-index:10}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="video" autoplay playsinline webkit-playsinline controls></video>
+  <div id="bar">
+    <div id="pname">山影视</div>
+    <div id="pnum"></div>
+    <button id="btn-back" class="focusable" tabindex="0">返回</button>
+  </div>
+  <div id="loading"><div class="spin"></div><div class="lt" id="loadtext">正在加载视频…</div></div>
+  <div id="err">
+    <div class="et">播放失败</div>
+    <div class="ed" id="errdetail"></div>
+    <div class="eb focusable" tabindex="0" id="err-back">返回选集</div>
+  </div>
+  <div id="help">OK 播放/暂停　左/右 快退快进10秒　上/下 快进快退60秒　返回键 退出播放</div>
+  <div id="toast"></div>
+</div>
+<script src="libs/hls.min.js"></script>
+<script>
+/* ============ 纯 ES5 播放器：兼容当贝等国产老盒子 WebView ============ */
+(function(){
+  var video = document.getElementById('video');
+  var elLoad = document.getElementById('loading');
+  var elLoadText = document.getElementById('loadtext');
+  var elErr = document.getElementById('err');
+  var elErrDetail = document.getElementById('errdetail');
+  var elToast = document.getElementById('toast');
+
+  function getParam(k){
+    var m = new RegExp('[?&]' + k + '=([^&]*)').exec(window.location.search);
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+  function toast(t){
+    elToast.textContent = t; elToast.style.display = 'block';
+    setTimeout(function(){ elToast.style.display='none'; }, 1500);
+  }
+  function showErr(msg){
+    elLoad.style.display='none';
+    elErrDetail.textContent = msg || '未知错误';
+    elErr.style.display='block';
+    setTimeout(function(){ try{ document.getElementById('err-back').focus(); }catch(e){} }, 60);
+  }
+  function hideLoad(){ elLoad.style.display='none'; }
+
+  var url = getParam('url');
+  var title = getParam('title') || '山影视';
+  var idx = getParam('index');
+  document.getElementById('pname').textContent = title;
+  if(idx !== '') document.getElementById('pnum').textContent = '第' + (parseInt(idx,10)+1) + '集';
+
+  if(!url){ showErr('没有播放地址，请返回重新选集'); return; }
+
+  var hls = null;
+  var started = false;
+  var usedProxy = false;
+
+  /* 纯 ES5 自定义 loader：把每个分片/清单请求改写成走本地代理（同源，规避跨域拦截） */
+  var AUTH_HASH = 'ac592b987bce75f4fd69fcc068cbac7594fa8f2cebd7424932d8222ffb3e3bf0';
+  function buildProxyUrl(target){
+    return '/proxy/' + encodeURIComponent(target) + '?auth=' + encodeURIComponent(AUTH_HASH) + '&t=' + Date.now();
+  }
+  /* 把 m3u8 清单里的相对路径 URI 改成基于原始站点的绝对地址 */
+  function absolutizeM3U8(text, base){
+    if(!text || typeof text!=='string') return text;
+    var lines = text.split('\n');
+    for(var i=0;i<lines.length;i++){
+      var ln = lines[i];
+      var t = ln.replace(/^\s+|\s+$/g,'');
+      if(!t || t.charAt(0)==='#' || /^https?:\/\//i.test(t) || /^\/\//.test(t) || /^data:/i.test(t)) continue;
+      var abs;
+      if(t.charAt(0)==='/'){
+        var mm = /^(https?:\/\/[^/]+)/.exec(base);
+        abs = (mm?mm[1]:'') + t;
+      } else {
+        abs = base + t;  /* base 已以 / 结尾 */
+      }
+      lines[i] = ln.replace(t, abs);
+    }
+    return lines.join('\n');
+  }
+  function ProxyLoader(config){
+    if(window.Hls && Hls.DefaultConfig && Hls.DefaultConfig.loader){
+      Hls.DefaultConfig.loader.call(this, config);
+    }
+    var self = this;
+    var origLoad = this.load;
+    this.load = function(context, cfg, callbacks){
+      if(context && context.url && context.url.indexOf('/proxy/') !== 0 && /^https?:/.test(context.url)){
+        var origUrl = context.url;
+        var base = origUrl.slice(0, origUrl.lastIndexOf('/') + 1);
+        /* 清单/子清单响应：把相对分片路径改写为原始站绝对地址 */
+        if(context.type === 'manifest' || context.type === 'level'){
+          var oldSuccess = callbacks.onSuccess;
+          callbacks.onSuccess = function(response, stats, ctx){
+            if(response && typeof response.data === 'string'){
+              response.data = absolutizeM3U8(response.data, base);
+            }
+            return oldSuccess(response, stats, ctx);
+          };
+        }
+        context.url = buildProxyUrl(origUrl);
+      }
+      return origLoad.call(self, context, cfg, callbacks);
+    };
+  }
+  if(window.Hls && Hls.DefaultConfig && Hls.DefaultConfig.loader){
+    ProxyLoader.prototype = Object.create(Hls.DefaultConfig.loader.prototype);
+    ProxyLoader.prototype.constructor = ProxyLoader;
+  }
+
+  video.addEventListener('playing', function(){ started=true; hideLoad(); });
+  video.addEventListener('canplay', function(){ hideLoad(); });
+  video.addEventListener('error', function(){
+    if(started) return;
+    /* 直连（含原生 HLS）失败：未用过代理则切 hls.js + 本地代理重试一次 */
+    if(!usedProxy){
+      try{ if(hls) hls.destroy(); }catch(e){}
+      hls = null;
+      try{ video.removeAttribute('src'); video.load(); }catch(e){}
+      setTimeout(function(){ startPlay(url, true); }, 80);
+      return;
+    }
+    showErr('视频源加载失败，请返回换一个片源或换一个搜索结果');
+  });
+
+  function startPlay(u, forceProxy){
+    if(forceProxy) usedProxy = true;
+    elLoadText.textContent = forceProxy ? '正在通过代理加载视频…' : '正在加载视频…';
+    /* 强制代理时跳过原生 HLS（原生方式无法改写分片 URL），改走 hls.js + ProxyLoader */
+    var nativeHls = false;
+    try{ if(!forceProxy) nativeHls = !!(video.canPlayType && video.canPlayType('application/vnd.apple.mpegurl')); }catch(e){}
+    if(nativeHls){
+      try{
+        video.src = u;
+        video.play();
+        return;
+      }catch(e){}
+    }
+    if(!window.Hls){ showErr('播放器组件未加载，请返回首页后重试'); return; }
+    if(!Hls.isSupported()){ showErr('此设备不支持该视频格式，建议换用手机或电脑网页版'); return; }
+    if(hls){ try{ hls.destroy(); }catch(e){} hls=null; }
+    var cfg = {
+      enableWorker: false,
+      lowLatencyMode: false,
+      manifestLoadingMaxRetry: 1,
+      levelLoadingMaxRetry: 1,
+      fragLoadingMaxRetry: 1
+    };
+    if(forceProxy && ProxyLoader.prototype.load){ cfg.loader = ProxyLoader; }
+    hls = new Hls(cfg);
+    hls.loadSource(u);
+    hls.attachMedia(video);
+    hls.on(Hls.Events.MANIFEST_PARSED, function(){
+      hideLoad();
+      try{ video.play(); }catch(e){}
+    });
+    var retried = false;
+    hls.on(Hls.Events.ERROR, function(ev, d){
+      if(!d) return;
+      if(d.fatal){
+        /* 直连失败（多为跨域/网络），自动切本地代理重试一次 */
+        if(!usedProxy && !retried && (d.type === Hls.ErrorTypes.NETWORK_ERROR)){
+          retried = true;
+          try{ hls.destroy(); }catch(e){}
+          video.removeAttribute('src');
+          try{ video.load(); }catch(e){}
+          startPlay(u, true);
+          return;
+        }
+        if(d.type === Hls.ErrorTypes.MEDIA_ERROR){
+          try{ hls.recoverMediaError(); return; }catch(e){}
+        }
+        showErr('播放出错：' + (d.details || d.type || '网络错误'));
+      }
+    });
+  }
+  startPlay(url, false);
+
+  /* 供 Java 原生层调用（遥控器） */
+  window.tvpToggle = function(){
+    try{
+      if(video.paused || video.ended){ video.play(); toast('播放'); }
+      else { video.pause(); toast('暂停'); }
+    }catch(e){ toast('请稍候'); }
+  };
+  window.tvpSeek = function(sec){
+    if(!isFinite(video.duration) || video.duration<=0){ toast('加载中'); return; }
+    var t = video.currentTime + sec;
+    if(t<0) t=0;
+    if(t>video.duration-1) t=video.duration-1;
+    try{ video.currentTime=t; toast((sec>0?'快进 ':'快退 ') + Math.abs(sec) + ' 秒'); }catch(e){}
+  };
+  window.tvpBack = function(){
+    if(hls){ try{ hls.destroy(); }catch(e){} }
+    if(window.history.length > 1) window.history.back();
+    else window.location.href = 'tv.html';
+  };
+
+  document.getElementById('btn-back').onclick = function(){ window.tvpBack(); };
+  document.getElementById('err-back').onclick = function(){ window.tvpBack(); };
+
+  document.addEventListener('keydown', function(e){
+    var k = e.key;
+    if(k===' ' || k==='Enter'){ e.preventDefault(); window.tvpToggle(); }
+    else if(k==='ArrowLeft'){ e.preventDefault(); window.tvpSeek(-10); }
+    else if(k==='ArrowRight'){ e.preventDefault(); window.tvpSeek(10); }
+    else if(k==='ArrowUp'){ e.preventDefault(); window.tvpSeek(60); }
+    else if(k==='ArrowDown'){ e.preventDefault(); window.tvpSeek(-60); }
+    else if(k==='Escape' || k==='Backspace'){ e.preventDefault(); window.tvpBack(); }
+  });
+})();
+</script>
+</body>
+</html>
