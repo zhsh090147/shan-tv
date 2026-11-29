@@ -24,6 +24,19 @@ public class MainActivity extends Activity {
     private LocalServer server;
     private boolean isTv = false;
     private long lastBackPress = 0;
+    private volatile boolean typing = false;
+
+    /** 输入法面板是否占用了屏幕。系统软键盘弹出时，按键必须先交给输入法。 */
+    private boolean keyboardVisible() {
+        try {
+            android.graphics.Rect r = new android.graphics.Rect();
+            getWindow().getDecorView().getWindowVisibleDisplayFrame(r);
+            int h = getWindow().getDecorView().getHeight();
+            return (h - r.bottom) > h / 5;
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,6 +69,10 @@ public class MainActivity extends Activity {
             public void switchMode(String mode) {
                 runOnUiThread(() -> MainActivity.this.switchMode(mode));
             }
+            @android.webkit.JavascriptInterface
+            public void setTyping(boolean v) {
+                typing = v;
+            }
         }, "ShanTV");
 
         try {
@@ -81,6 +98,14 @@ public class MainActivity extends Activity {
         String url = webView != null ? webView.getUrl() : null;
         boolean onTvPage = url != null && url.contains("/tv.html");
         boolean onPlayerPage = url != null && url.contains("/tvplayer.html");
+
+        // 输入法面板弹出时，方向键要留给候选词选择、OK 要留给候选词上屏。
+        // 这里如果继续转成 tvMove/tvEnter，输入法收不到确认键，候选词无法上屏，
+        // 网页拿到的 input.value 是空的，表现为“一搜就清空”。
+        if (typing && !keyboardVisible()) typing = false;
+        if (onTvPage && (typing || keyboardVisible())) {
+            return super.dispatchKeyEvent(event);
+        }
 
         if (action == KeyEvent.ACTION_DOWN) {
             final String js;
@@ -164,12 +189,10 @@ public class MainActivity extends Activity {
             webView.evaluateJavascript("window.tvpBack&&tvpBack()", null);
             return;
         }
-        // TV 页：让网页自己处理逐层返回（选集→搜索→结果→首页）
+        // TV 页：让网页自己处理逐层返回（设置/选集→结果→首页）
         if (onTvPage) {
             webView.evaluateJavascript(
-                "(function(){if(typeof tvBack==='function'){tvBack();return document.getElementById('page-results')" +
-                ".classList.contains('show')||document.getElementById('epMask').classList.contains('show')" +
-                "||document.getElementById('searchMask').classList.contains('show')?'1':'0';}return '0';})()",
+                "(function(){if(typeof tvBack==='function'){return tvBack()?'1':'0';}return '0';})()",
                 value -> {
                     boolean consumed = value != null && value.contains("1");
                     if (!consumed) confirmExit();
