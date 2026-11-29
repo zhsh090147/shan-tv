@@ -5,6 +5,7 @@ import android.app.UiModeManager;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
+import android.view.KeyEvent;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -66,6 +67,38 @@ public class MainActivity extends Activity {
         webView.loadUrl(isTv ? BASE + "/tv.html" : BASE + "/");
     }
 
+    /**
+     * 遥控器按键处理：电视盒子的 DPAD 按键不会可靠地转成网页 keydown，
+     * 因此在原生层拦截，转成对 TV 页 JS 函数的调用。
+     * 只在 TV 首页拦截；播放器页面放行，保留其原生播放控制。
+     */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        int action = event.getAction();
+        int code = event.getKeyCode();
+        String url = webView != null ? webView.getUrl() : null;
+        boolean onTvPage = url != null && url.contains("/tv.html");
+
+        if (onTvPage && action == KeyEvent.ACTION_DOWN) {
+            final String js;
+            switch (code) {
+                case KeyEvent.KEYCODE_DPAD_UP:    js = "window.tvMove&&tvMove('up')"; break;
+                case KeyEvent.KEYCODE_DPAD_DOWN:  js = "window.tvMove&&tvMove('down')"; break;
+                case KeyEvent.KEYCODE_DPAD_LEFT:  js = "window.tvMove&&tvMove('left')"; break;
+                case KeyEvent.KEYCODE_DPAD_RIGHT: js = "window.tvMove&&tvMove('right')"; break;
+                case KeyEvent.KEYCODE_DPAD_CENTER:
+                case KeyEvent.KEYCODE_ENTER:      js = "window.tvEnter&&tvEnter()"; break;
+                case KeyEvent.KEYCODE_BACK:       js = null; break;
+                default: return super.dispatchKeyEvent(event);
+            }
+            if (js != null) {
+                webView.evaluateJavascript(js, null);
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     /** 手动切换显示模式，供 TV 首页按钮调用 */
     public void switchMode(final String mode) {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_FORCE_MODE, mode).apply();
@@ -101,29 +134,35 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        String url = webView != null ? webView.getUrl() : null;
+        boolean onTvPage = url != null && url.contains("/tv.html");
+        // TV 页：让网页自己处理逐层返回（选集→搜索→结果→首页）
+        if (onTvPage) {
+            webView.evaluateJavascript(
+                "(function(){if(typeof tvBack==='function'){tvBack();return document.getElementById('page-results')" +
+                ".classList.contains('show')||document.getElementById('epMask').classList.contains('show')" +
+                "||document.getElementById('searchMask').classList.contains('show')?'1':'0';}return '0';})()",
+                value -> {
+                    boolean consumed = value != null && value.contains("1");
+                    if (!consumed) confirmExit();
+                });
+            return;
+        }
         if (webView.canGoBack()) {
             webView.goBack();
             return;
         }
+        confirmExit();
+    }
+
+    private void confirmExit() {
         final long now = System.currentTimeMillis();
-        webView.evaluateJavascript(
-                "(function(){var r=document.getElementById('resultsArea');" +
-                "return (r && !r.classList.contains('hidden')) ? '1' : '0';})()",
-                value -> {
-                    boolean showingResults = value != null && value.contains("1");
-                    boolean within = now - lastBackPress < 2500;
-                    if (showingResults && !within) {
-                        lastBackPress = now;
-                        webView.evaluateJavascript(
-                                "if(typeof resetToHome==='function'){resetToHome();}else{window.location.href='/';}", null);
-                        Toast.makeText(MainActivity.this, "已返回首页，再按一次退出", Toast.LENGTH_SHORT).show();
-                    } else if (!within) {
-                        lastBackPress = now;
-                        Toast.makeText(MainActivity.this, "再按一次退出山影视", Toast.LENGTH_SHORT).show();
-                    } else {
-                        super.onBackPressed();
-                    }
-                });
+        if (now - lastBackPress < 2500) {
+            super.onBackPressed();
+        } else {
+            lastBackPress = now;
+            Toast.makeText(this, "再按一次退出山影视", Toast.LENGTH_SHORT).show();
+        }
     }
 
     @Override
