@@ -16,7 +16,8 @@
         android:hardwareAccelerated="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <activity android:name=".MainActivity" android:exported="true"
-            android:configChanges="orientation|screenSize|keyboardHidden">
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize|stateHidden">
             <!-- 手机/平板桌面入口 -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
