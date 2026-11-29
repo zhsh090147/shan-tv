@@ -385,7 +385,7 @@ function renderEpisodes(item, eps){
       el.onclick=function(){
         var u=el.getAttribute('data-url');
         if(!u) return;
-        var player='player.html?url='+encodeURIComponent(u)
+        var player='tvplayer.html?url='+encodeURIComponent(u)
           +'&title='+encodeURIComponent(item.name)
           +'&index='+encodeURIComponent(el.getAttribute('data-i'))
           +'&source='+encodeURIComponent(item.sourceName)
